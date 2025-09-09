@@ -1,0 +1,59 @@
+package iot_steering;
+
+use connector.v1.blockchain.ArgData
+use connector.v1.blockchain.Address
+use connector.v1.blockchain.Uint256
+use connector.v1.blockchain.BlockchainFunction
+use connector.v1.blockchain.BlockchainFunctionMessage
+use connector.v1.blockchain.BlockchainFunctionResponse
+use connector.v1.blockchain.BlockchainStatus
+use connector.v1.blockchain.BlockchainType
+
+// https://testnet.snowtrace.io/tx/{{hash}}
+// https://testnet.snowtrace.io/tx/0x3ed85c418dc068e93a37975c3ce6767c8dfd1ef5d5414518a8d1d25f60c63645
+
+@api
+protocol[deviceManager, iotDevice, blockchain_worker] Device(
+    var key: Text,
+    var smartContract: SmartContract,
+    var customerWalletAddress: Text,
+) {
+
+    var numbers: List<Number> = listOf<Number>();
+
+    @api
+    permission[iotDevice | blockchain_worker] submitEvent(number: Number) {
+
+        numbers = numbers.with(number);
+        info("New consumption event received at " + now().toText() + ": " + number.toText());
+
+        notify BlockchainFunctionMessage(
+            BlockchainFunction(
+                functionName = "transfer",
+                contractAddress = this.smartContract.tokenContractAddress,
+                senderAddress = this.smartContract.ownerWalletAddress,
+                blockchainType = BlockchainType.Ethereum,
+                args = mapOf<Text, ArgData>(
+                    Pair("to", Address(this.customerWalletAddress)),
+                    Pair("value", Uint256(number)),
+                )
+            )
+        ) resume callback;
+    };
+
+    @api
+    permission[iotDevice | blockchain_worker] callback(res: NotifyResult<BlockchainFunctionResponse>) {
+        match (res) {
+            is NotifySuccess<BlockchainFunctionResponse> -> {
+                info("Recording consumption finished with result: " + res.result.status.toText());
+                match (res.result.status) {
+                    BlockchainStatus.Success -> {
+                        info("Recording consumption successfully: " + res.result.hash.getOrFail());
+                    }
+                    BlockchainStatus.Failure -> error("Recording consumption failed: " + res.result.details.getOrFail())
+                };
+            }
+            is NotifyFailure -> {}
+        };
+    };
+}
