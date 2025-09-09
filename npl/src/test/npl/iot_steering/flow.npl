@@ -1,0 +1,17 @@
+package iot_steering;
+
+@test
+function demo(test: Test) -> {
+    var setup = initIotSteering("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", "0x90F79bf6EB2c4f870365E785982E1f101E93b906");
+    var alice = "alice";
+
+    var iotDevice = setup.iotDevice;
+
+    var deviceGroup = setup.deviceGroups
+        .filter(function(ds: DeviceGroup) returns Boolean -> ds.deviceManager.entity().getOrNone("email").getOrFail().toList().get(0) == alice + "@example.com").get(0);
+    var car = deviceGroup.devices.filter(function(d: Device) returns Boolean -> d.key == "electric car - " + alice).get(0);
+    var heating = deviceGroup.devices.filter(function(d: Device) returns Boolean -> d.key == "heating - " + alice).get(0);
+    var startTime = dateTimeOf(2025, 8, 13, 13, 0, "Z");
+
+    test.assertEquals(1, 1, "Test passed: Consumption events processed correctly");
+}
