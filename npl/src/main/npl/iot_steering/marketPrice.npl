@@ -1,0 +1,19 @@
+package iot_steering;
+
+struct PriceEvent {
+    price: Number,
+    startTimestamp: DateTime,
+    endTimestamp: DateTime,
+}
+
+@api
+protocol[priceMaker, worker] MarketPrice() {
+
+    var prices: List<PriceEvent> = listOf<PriceEvent>();
+
+    @api
+    permission[priceMaker | worker] submitNewPrice(newPrice: PriceEvent) {
+        prices = prices.with(newPrice);
+        // notify blockchain
+    }
+};

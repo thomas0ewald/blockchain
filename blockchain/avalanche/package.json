@@ -1,0 +1,10 @@
+{
+  "name": "avalanche-billing",
+  "version": "1.0.0",
+  "devDependencies": {
+    "ethers": "^5.7.2",
+    "hardhat": "^2.26.3",
+    "@nomiclabs/hardhat-ethers": "^2.2.3",
+    "dotenv": "^16.3.1"
+  }
+}

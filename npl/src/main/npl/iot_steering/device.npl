@@ -1,0 +1,121 @@
+package iot_steering;
+
+use connector.v1.blockchain.ArgData
+use connector.v1.blockchain.Address
+use connector.v1.blockchain.Uint256
+use connector.v1.blockchain.BlockchainFunction
+use connector.v1.blockchain.BlockchainFunctionMessage
+use connector.v1.blockchain.BlockchainFunctionResponse
+use connector.v1.blockchain.BlockchainStatus
+use connector.v1.blockchain.BlockchainType
+use connector.v1.blockchain.Bytes32
+use stdlib.v1.text.generateUUID
+use stdlib.v1.text.replaceAll
+
+// https://testnet.snowtrace.io/tx/{{hash}}
+// https://testnet.snowtrace.io/tx/0x3ed85c418dc068e93a37975c3ce6767c8dfd1ef5d5414518a8d1d25f60c63645
+
+struct ConsumptionEvent {
+    device: Text,
+    consumption: Number,
+    startTimestamp: DateTime,
+    endTimestamp: DateTime,
+    txHash: Optional<Text>,
+}
+
+@api
+protocol[deviceManager, priceMaker, iotDevice, worker] Device(
+    var key: Text,
+    var threshold: Number,
+    var marketPrice: MarketPrice,
+    var smartContract: SmartContract,
+    var customerWalletAddress: Text,
+) {
+
+    initial state off;
+    state on;
+
+    var consumption: List<ConsumptionEvent> = listOf<ConsumptionEvent>();
+
+    @api
+    permission[iotDevice | worker] submitConsumptionRequest(consumptionEvent: ConsumptionEvent) {
+        var priceEvent: Optional<PriceEvent> = getPrice(marketPrice.prices, consumptionEvent.startTimestamp, consumptionEvent.endTimestamp);
+
+        if (priceEvent.isPresent()) {
+            // make decision on consumption based on the last price event
+            if (priceEvent.getOrFail().price > threshold) {
+                if (Device.States.off != activeState().getOrFail()) {
+                    // notify not consume
+                    become off;
+                };
+                consumptionEvent = consumptionEvent.copy(consumption = 0);
+            } else {
+                if (Device.States.on != activeState().getOrFail()) {
+                    // notify consume
+                    become on;
+                };
+            };
+        };
+
+        if (consumptionEvent.consumption > 0) {
+            notify BlockchainFunctionMessage(
+                BlockchainFunction(
+                    functionName = "recordUsageAndCharge",
+                    contractAddress = this.smartContract.tokenContractAddress,
+                    senderAddress = this.smartContract.ownerWalletAddress,
+                    blockchainType = BlockchainType.Ethereum,
+                    args = mapOf<Text, ArgData>(
+                        Pair("_customer", Address(this.customerWalletAddress)),
+                        Pair("_kWh", Uint256(consumptionEvent.consumption)),
+                        Pair("_priceTokens", Uint256(priceEvent.getOrElse(PriceEvent(0, now(), now())).price)),
+                    )
+                )
+            ) resume consumptionCallback;
+        };
+
+        consumption = consumption.with(consumptionEvent);
+    };
+
+    @api
+    permission[iotDevice] turnOff(replacement: ConsumptionEvent) {
+        consumption = consumption.without(getConsumption(consumption, replacement.startTimestamp, replacement.endTimestamp).getOrFail()).with(replacement);
+        // notify blockchain
+    };
+
+    @api
+    permission[iotDevice | worker] consumptionCallback(res: NotifyResult<BlockchainFunctionResponse>) {
+        match (res) {
+            is NotifySuccess<BlockchainFunctionResponse> -> {
+                info("Recording consumption finished with result: " + res.result.status.toText());
+                match (res.result.status) {
+                    BlockchainStatus.Success -> {
+                        info("Recording consumption successfully: " + res.result.hash.getOrFail());
+                        var c = this.consumption.lastOrNone().getOrFail();
+                        this.consumption = this.consumption.without(c).with(c.copy(txHash = optionalOf(res.result.hash.getOrFail())));
+                    }
+                    BlockchainStatus.Failure -> error("Recording consumption failed: " + res.result.details.getOrFail())
+                };
+            }
+            is NotifyFailure -> {}
+        };
+    };
+
+}
+
+function getPrice(prices: List<PriceEvent>, startTimestamp: DateTime, endTimestamp: DateTime) returns Optional<PriceEvent> -> {
+    var matchingPrices = prices.filter(function(pE: PriceEvent) returns Boolean -> pE.startTimestamp == startTimestamp && pE.endTimestamp == endTimestamp);
+    return if (matchingPrices.isEmpty()) {
+        optionalOf<PriceEvent>();
+    } else {
+        optionalOf(matchingPrices.get(0));
+    };
+}
+
+function getConsumption(consumption: List<ConsumptionEvent>, startTimestamp: DateTime, endTimestamp: DateTime) returns Optional<ConsumptionEvent> -> {
+    var matchingConsumption = consumption.filter(function(c: ConsumptionEvent) returns Boolean -> c.startTimestamp == startTimestamp && c.endTimestamp == endTimestamp);
+    return if (matchingConsumption.isEmpty()) {
+        optionalOf<ConsumptionEvent>();
+    } else {
+        optionalOf(matchingConsumption.get(0));
+    };
+}

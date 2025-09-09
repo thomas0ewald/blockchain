@@ -1,0 +1,181 @@
+package iot_steering
+
+use connector.v1.blockchain.Address
+use connector.v1.blockchain.ArgData
+use connector.v1.blockchain.BlockchainDeploy
+use connector.v1.blockchain.BlockchainDeployMessage
+use connector.v1.blockchain.BlockchainDeployResponse
+use connector.v1.blockchain.BlockchainFunction
+use connector.v1.blockchain.BlockchainFunctionMessage
+use connector.v1.blockchain.BlockchainFunctionResponse
+use connector.v1.blockchain.BlockchainStatus
+use connector.v1.blockchain.BlockchainType
+use connector.v1.blockchain.TokenBalance
+
+@api
+protocol[worker] SmartContract(
+    var ownerWalletAddress: Text,
+    var customerWalletAddress: Set<Text>,
+) {
+    initial state pending;
+    state deployed;
+    state minting;
+    state minted;
+    final state failed;
+    final state active;
+
+    var mintTokenTxhash: Text = "";
+    var mintTokenError: Optional<Text> = None();
+    var registerCustomerTxhash: Text = "";
+    var registerCustomerError: Optional<Text> = None();
+
+    init {
+        this.deployContract[worker]();
+        this.observers = this.observers.with("everyone", partyOf(
+            mapOf<Text, Set<Text>>(),
+            mapOf<Text, Set<Text>>(),
+        ));
+    }
+
+    // https://testnet.snowtrace.io/address/{{id}}
+    // https://testnet.snowtrace.io/address/0xAFbC7C591c486dbf21e8e66192744A44399703eC
+    var tokenContractAddress: Text = "";
+    var tokenContractDeploymentError: Optional<Text> = optionalOf<Text>();
+    var tokenContractDeploymentDate: Optional<DateTime> = optionalOf<DateTime>();
+
+    permission[worker] deployContract() {
+        info("Requesting contract deployment");
+        notify BlockchainDeployMessage(
+            BlockchainDeploy(
+                this.ownerWalletAddress,
+                "ethereum/SyntheticTokenElectricityBilling.json",
+                BlockchainType.Ethereum,
+                mapOf<Text, ArgData>()
+            )
+        ) resume contractDeploymentCallback;
+    };
+
+    @api
+    permission[worker] contractDeploymentCallback(
+        res: NotifyResult<BlockchainDeployResponse>
+    ) | pending {
+        match(res) {
+            is NotifySuccess<BlockchainDeployResponse> -> {
+                match(res.result.status) {
+                    BlockchainStatus.Success -> this.contactDeploymentSuccess[worker](
+                        res.result.contractAddress.getOrFail()
+                    )
+                    BlockchainStatus.Failure -> this.contactDeploymentFailure[worker](res.result.details.getOrFail())
+                };
+            }
+            // This should never be called -- the call's result, with error, is passed via NotifySuccess.
+            is NotifyFailure -> { error("Token contract deployment finished with notify failure"); }
+        };
+    };
+
+    permission[worker] contactDeploymentSuccess(tokenContractAddress: Text) | pending {
+        info("Contract deployment finished with address: " + tokenContractAddress);
+        this.tokenContractAddress = tokenContractAddress;
+        this.tokenContractDeploymentDate = optionalOf(now());
+        become deployed;
+
+        var addresses: List<Address> = this.customerWalletAddress.asList().map(
+            function(addr: Text) returns Address -> { return Address(addr); }
+        );
+
+        notify BlockchainFunctionMessage(
+            BlockchainFunction(
+                functionName = "mintBatch",
+                contractAddress = this.tokenContractAddress,
+                senderAddress = this.ownerWalletAddress,
+                blockchainType = BlockchainType.Ethereum,
+                args = mapOf<Text, ArgData>(
+                    Pair("to", addresses),
+                    Pair("amount", TokenBalance("2000000000000")),
+                )
+            )
+        ) resume mintTokenCallback;
+    };
+
+    permission[worker] contactDeploymentFailure(error: Text) | pending {
+        info("Contract deployment finished with error: " + error);
+        this.tokenContractDeploymentError = optionalOf(error);
+
+        this.deployContract[worker]();
+
+        become failed;
+    };
+
+
+    @api
+    permission[worker] mintTokenCallback(res: NotifyResult<BlockchainFunctionResponse>) | deployed {
+        match (res) {
+            is NotifySuccess<BlockchainFunctionResponse> ->
+            {
+                match (res.result.status) {
+                    BlockchainStatus.Success -> this.mintTokenSuccess[worker](res.result.hash.getOrFail())
+                    BlockchainStatus.Failure -> this.mintTokenFailure[worker](res.result.details.getOrFail())
+                };
+            }
+            is NotifyFailure -> { error("Mint token finished with notify failure"); }
+        };
+    };
+
+    permission[worker] mintTokenFailure(error: Text) | deployed {
+        info("Mint token finished with error: " + error);
+        this.mintTokenError = optionalOf(error);
+    };
+
+    permission[worker] mintTokenSuccess(txhash: Text) | deployed {
+        info("Mint token finished with hash: " + txhash);
+        this.mintTokenTxhash = txhash;
+        become minted;
+
+        var addresses: List<Address> = this.customerWalletAddress.asList().map(
+            function(addr: Text) returns Address -> { return Address(addr); }
+        );
+
+        notify BlockchainFunctionMessage(
+            BlockchainFunction(
+                functionName = "registerCustomer",
+                contractAddress = this.tokenContractAddress,
+                senderAddress = this.ownerWalletAddress,
+                blockchainType = BlockchainType.Ethereum,
+                args = mapOf<Text, ArgData>(
+                    Pair("_customers", addresses),
+                )
+            )
+        ) resume registerCustomerCallback;
+    }
+
+
+    @api
+    permission[worker] registerCustomerCallback(res: NotifyResult<BlockchainFunctionResponse>) | minted {
+        match (res) {
+            is NotifySuccess<BlockchainFunctionResponse> ->
+            {
+                match (res.result.status) {
+                    BlockchainStatus.Success -> this.registerCustomerSuccess[worker](res.result.hash.getOrFail())
+                    BlockchainStatus.Failure -> this.registerCustomerFailure[worker](res.result.details.getOrFail())
+                };
+            }
+            is NotifyFailure -> { error("Register customer finished with notify failure"); }
+        };
+    };
+
+    permission[worker] registerCustomerFailure(error: Text) | minted {
+        info("Register customer finished with error: " + error);
+        this.registerCustomerError = optionalOf(error);
+    };
+
+    permission[worker] registerCustomerSuccess(txhash: Text) | minted {
+        info("Register customer finished with hash: " + txhash);
+        this.registerCustomerTxhash = txhash;
+        become active;
+    }
+};
+
+function getBlockchainConnectorParty() returns Party -> partyOf(
+    entityClaims = mapOf(Pair("party", setOf("blockchain_connector"))),
+    accessClaims = mapOf<Text, Set<Text>>()
+)

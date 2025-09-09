@@ -1,0 +1,437 @@
+[
+    {
+        "id": "random-number-flow",
+        "type": "tab",
+        "label": "Market Price",
+        "disabled": false,
+        "info": "Sends random number to HTTP endpoint every 5 minutes",
+        "env": []
+    },
+    {
+        "id": "random-number-flow-2",
+        "type": "tab",
+        "label": "IoT Consumption",
+        "disabled": false,
+        "info": "Second instance - Sends random number to HTTP endpoint every 5 minutes",
+        "env": []
+    },
+    {
+        "id": "random-timer-inject",
+        "type": "inject",
+        "z": "random-number-flow",
+        "name": "Every 5 minutes",
+        "props": [],
+        "repeat": "300",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "5",
+        "topic": "",
+        "x": 150,
+        "y": 100,
+        "wires": [
+            [
+                "random-token-request-body"
+            ]
+        ]
+    },
+    {
+        "id": "random-token-request-body",
+        "type": "change",
+        "z": "random-number-flow",
+        "name": "Set token request body",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "grant_type=client_credentials&client_id=blockchain_connector&client_secret=NplStarter2025!",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "headers",
+                "pt": "msg",
+                "to": "{\"Content-Type\":\"application/x-www-form-urlencoded\"}",
+                "tot": "json"
+            }
+        ],
+        "x": 430,
+        "y": 100,
+        "wires": [
+            [
+                "random-keycloak-token-request"
+            ]
+        ]
+    },
+    {
+        "id": "random-keycloak-token-request",
+        "type": "http request",
+        "z": "random-number-flow",
+        "name": "Get Keycloak Token",
+        "method": "POST",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "http://keycloak:11000/realms/starter/protocol/openid-connect/token",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 720,
+        "y": 100,
+        "wires": [
+            [
+                "random-extract-token"
+            ]
+        ]
+    },
+    {
+        "id": "random-extract-token",
+        "type": "function",
+        "z": "random-number-flow",
+        "name": "Extract Token & Generate Random",
+        "func": "// Extract and store the access token\nconst accessToken = msg.payload.access_token;\n\n// Generate random number between 1 and 100\nconst randomNumber = Math.floor(Math.random() * 100) + 1;\n\nvar coeff = 1000 * 60 * 5;\nvar date = new Date();  //or use any other date\nvar rounded = new Date(Math.round(date.getTime() / coeff) * coeff)\n\n// Set headers with authorization and content type\nmsg.headers = {\n    \"Authorization\": \"Bearer \" + accessToken,\n    \"Content-Type\": \"application/json\"\n};\n\nmsg.access_token = accessToken;\n\nnode.log(`Generated random number: ${randomNumber}`);\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1040,
+        "y": 100,
+        "wires": [
+            [
+                "http-request-random"
+            ]
+        ]
+    },
+    {
+        "id": "http-request-random",
+        "type": "http request",
+        "z": "random-number-flow",
+        "name": "List MarketPrice protocols",
+        "method": "GET",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://engine:12000/npl/iot_steering/MarketPrice/",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 180,
+        "y": 300,
+        "wires": [
+            [
+                "c60b15c6b06b1cbd"
+            ]
+        ]
+    },
+    {
+        "id": "debug-random-response",
+        "type": "debug",
+        "z": "random-number-flow",
+        "name": "Random Number Response",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1210,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "c60b15c6b06b1cbd",
+        "type": "function",
+        "z": "random-number-flow",
+        "name": "Resolve ID & Generate Random",
+        "func": "const accessToken = msg.access_token;\n\nconst id = JSON.parse(msg.payload).items[0][\"@id\"];\nnode.log(id);\n\n// Generate random number between 1 and 20\nconst randomNumber = Math.floor(Math.random() * 20) + 1;\n\nconst firstCutOff = 1000 * 60 * 5;\nconst date = new Date();\nconst first = new Date(Math.ceil(date.getTime() / firstCutOff) * firstCutOff);\nconst second = new Date(first.getTime()+firstCutOff);\n\nnode.log(new Date(Math.floor(date.getTime() / firstCutOff) * firstCutOff));\n\n// Create payload with random number and timestamp\nmsg.payload = {\n    newPrice: {\n    price: randomNumber,\n    startTimestamp: first.toISOString(),\n    endTimestamp: second.toISOString(),\n}};\n\n// Set headers with authorization and content type\nmsg.headers = {\n    \"Authorization\": \"Bearer \" + accessToken,\n    \"Content-Type\": \"application/json\"\n};\n\nnode.log(`Using access token: ${accessToken}`)\nnode.log(`Payload: ${JSON.stringify(msg.payload)}`)\n\nmsg.id = id;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 550,
+        "y": 300,
+        "wires": [
+            [
+                "080ec622b600d6d4"
+            ]
+        ]
+    },
+    {
+        "id": "080ec622b600d6d4",
+        "type": "http request",
+        "z": "random-number-flow",
+        "name": "Add MarketPrice entry",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://engine:12000/npl/iot_steering/MarketPrice/{{{id}}}/submitNewPrice",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 900,
+        "y": 300,
+        "wires": [
+            [
+                "debug-random-response"
+            ]
+        ]
+    },
+    {
+        "id": "random-timer-inject-2",
+        "type": "inject",
+        "z": "random-number-flow-2",
+        "name": "Every 5 minutes",
+        "props": [],
+        "repeat": "300",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "10",
+        "topic": "",
+        "x": 230,
+        "y": 200,
+        "wires": [
+            [
+                "random-token-request-body-2"
+            ]
+        ]
+    },
+    {
+        "id": "random-token-request-body-2",
+        "type": "change",
+        "z": "random-number-flow-2",
+        "name": "Set token request body",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "grant_type=client_credentials&client_id=blockchain_connector&client_secret=NplStarter2025!",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "headers",
+                "pt": "msg",
+                "to": "{\"Content-Type\":\"application/x-www-form-urlencoded\"}",
+                "tot": "json"
+            }
+        ],
+        "x": 510,
+        "y": 200,
+        "wires": [
+            [
+                "random-keycloak-token-request-2"
+            ]
+        ]
+    },
+    {
+        "id": "random-keycloak-token-request-2",
+        "type": "http request",
+        "z": "random-number-flow-2",
+        "name": "Get Keycloak Token",
+        "method": "POST",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "http://keycloak:11000/realms/starter/protocol/openid-connect/token",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 800,
+        "y": 200,
+        "wires": [
+            [
+                "random-extract-token-2"
+            ]
+        ]
+    },
+    {
+        "id": "random-extract-token-2",
+        "type": "function",
+        "z": "random-number-flow-2",
+        "name": "Extract Token",
+        "func": "// Extract and store the access token\nconst accessToken = msg.payload.access_token;\n\n// Generate random number between 1 and 100\nconst randomNumber = Math.floor(Math.random() * 100) + 1;\n\nvar coeff = 1000 * 60 * 5;\nvar date = new Date();  //or use any other date\nvar rounded = new Date(Math.round(date.getTime() / coeff) * coeff)\n\n// Set headers with authorization and content type\nmsg.headers = {\n    \"Authorization\": \"Bearer \" + accessToken,\n    \"Content-Type\": \"application/json\"\n};\n\nmsg.access_token = accessToken;\n\nnode.log(`Flow 2 - Using access token: ${accessToken}`)\nnode.log(`Flow 2 - Generated random number: ${randomNumber}`);\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1060,
+        "y": 200,
+        "wires": [
+            [
+                "http-request-random-2"
+            ]
+        ]
+    },
+    {
+        "id": "http-request-random-2",
+        "type": "http request",
+        "z": "random-number-flow-2",
+        "name": "List Device protocols",
+        "method": "GET",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://engine:12000/npl/iot_steering/Device/",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 240,
+        "y": 400,
+        "wires": [
+            [
+                "24901dccc68f47a2"
+            ]
+        ]
+    },
+    {
+        "id": "resolve-id-2",
+        "type": "function",
+        "z": "random-number-flow-2",
+        "name": "Resolve ID & Generate Random",
+        "func": "const accessToken = msg.access_token;\n\nnode.log(`Devices: ${JSON.stringify(msg.payload)}`);\n\nconst id = msg.payload[\"@id\"];\nconst state = msg.payload[\"@state\"];\nnode.log(`Flow 2 - ID: ${id}`);\nnode.log(`STATE: ${state}`);\n// Generate random number between 1 and 5\nconst randomNumber = state === \"on\" ? Math.floor(Math.random() * 5) + 1 : 0;\n\nconst firstCutOff = 1000 * 60 * 5;\nconst date = new Date();\nconst second = new Date(Math.floor(date.getTime() / firstCutOff) * firstCutOff);\nconst first = new Date(second.getTime()-firstCutOff);\n\n// Create payload with random number and timestamp\nmsg.payload = {\n    consumptionEvent: {\n        device: \"remove me\",\n    consumption: randomNumber,\n    startTimestamp: first.toISOString(),\n    endTimestamp: second.toISOString(),\n    txHash: null,\n}};\n\n// Set headers with authorization and content type\nmsg.headers = {\n    \"Authorization\": \"Bearer \" + accessToken,\n    \"Content-Type\": \"application/json\"\n};\n\nnode.log(`Flow 2 - Using access token: ${accessToken}`)\nnode.log(`Flow 2 - Payload: ${JSON.stringify(msg.payload)}`)\n\nmsg.id = id;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 840,
+        "wires": [
+            [
+                "7a1735c0371cf43b"
+            ]
+        ]
+    },
+    {
+        "id": "add-market-price-2",
+        "type": "http request",
+        "z": "random-number-flow-2",
+        "name": "Add Device Consumption",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://engine:12000/npl/iot_steering/Device/{{{id}}}/submitConsumptionRequest",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 970,
+        "y": 840,
+        "wires": [
+            [
+                "debug-random-response-2"
+            ]
+        ]
+    },
+    {
+        "id": "debug-random-response-2",
+        "type": "debug",
+        "z": "random-number-flow-2",
+        "name": "Random Number Response 2",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1290,
+        "y": 840,
+        "wires": []
+    },
+    {
+        "id": "7028326f4545cfc3",
+        "type": "split",
+        "z": "random-number-flow-2",
+        "name": "Split devices",
+        "splt": "\\n",
+        "spltType": "str",
+        "arraySplt": 1,
+        "arraySpltType": "len",
+        "stream": false,
+        "addname": "",
+        "property": "payload",
+        "x": 910,
+        "y": 580,
+        "wires": [
+            [
+                "resolve-id-2"
+            ]
+        ]
+    },
+    {
+        "id": "24901dccc68f47a2",
+        "type": "function",
+        "z": "random-number-flow-2",
+        "name": "Resolve Devices",
+        "func": "const devices = JSON.parse(msg.payload).items;\n\n// Set the devices array directly on payload for splitting\nmsg.payload = devices;\n\nnode.log(`Found ${devices.length} devices to process`);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 540,
+        "wires": [
+            [
+                "7028326f4545cfc3"
+            ]
+        ]
+    },
+    {
+        "id": "7a1735c0371cf43b",
+        "type": "delay",
+        "z": "random-number-flow-2",
+        "name": "",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "2",
+        "rateUnits": "second",
+        "randomFirst": "20",
+        "randomLast": "30",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 740,
+        "y": 840,
+        "wires": [
+            [
+                "add-market-price-2"
+            ]
+        ]
+    }
+]
